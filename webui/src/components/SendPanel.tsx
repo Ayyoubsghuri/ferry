@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpFromLine, FolderUp, Plus, X, Send, Check, RefreshCw, Globe, Hash, WifiOff, Trash2 } from 'lucide-react';
+import { ArrowUpFromLine, FolderUp, Plus, X, Send, Check, RefreshCw, Globe, Hash, WifiOff, Trash2, Share } from 'lucide-react';
 import { api, guestApi, type Device, type Me, type Outgoing } from '../lib/api';
 import { filesFromDrop, uploadAll, type PickedFile, type Progress } from '../lib/upload';
 import { formatBytes, isAndroidApp, supportsFolderPick, takeAndroidShared } from '../lib/util';
 import { KindIcon, Progress as Bar, QR, Sheet, toast } from './common';
+import { beam, type BeamStatus } from '../lib/beam';
+import { QUICK_EVENT, takeQuickSend } from '../lib/quicksend';
+import { canSystemShare, shareLabel, systemShare } from '../lib/share';
 import { PlatformIcon } from './DevicesPanel';
 
 type Phase = 'compose' | 'uploading' | 'sending' | Outgoing['state'];
@@ -15,7 +18,21 @@ interface Job {
   outId?: string;
   error?: string;
   summary: string;
+  beamId: string;
 }
+
+const beamStatus: Record<Phase, BeamStatus> = {
+  compose: 'connecting',
+  uploading: 'preparing',
+  sending: 'connecting',
+  waiting: 'waiting',
+  accepted: 'transferring',
+  saving: 'transferring',
+  done: 'done',
+  declined: 'declined',
+  failed: 'failed',
+  cancelled: 'cancelled',
+};
 
 /**
  * Pick files or write a note, choose a device, send. The other device gets an
@@ -144,6 +161,13 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
         setJob(null);
         if (got.files.length) addFiles(got.files.map((f) => ({ file: f, path: f.name })));
         if (got.text) setText(got.text);
+        if (got.failed.length) {
+          toast(
+            got.failed.length === 1
+              ? `Couldn't read ${got.failed[0]}. Share it to Ferry again.`
+              : `Couldn't read ${got.failed.length} files. Share them to Ferry again.`,
+          );
+        }
         window.dispatchEvent(new Event('ferry-show-send'));
       } finally {
         reading = false;
@@ -170,43 +194,129 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
     return () => clearInterval(t);
   }, [job, owner]);
 
+  // Drive the connect animation from the job's progress.
+  useEffect(() => {
+    if (!job) return;
+    beam({
+      id: job.beamId,
+      dir: 'out',
+      name: job.to.name,
+      platform: job.to.platform,
+      status: beamStatus[job.phase] || 'connecting',
+      progress: job.progress,
+      detail: job.phase === 'failed' ? job.error : job.phase === 'done' ? `Got ${job.summary}` : undefined,
+    });
+  }, [job]);
+
   const totalSize = files.reduce((n, f) => n + f.file.size, 0);
   const hasContent = files.length > 0 || text.trim().length > 0;
   const chosen = devices?.find((d) => d.id === target) || null;
 
-  async function send() {
-    if (!chosen || !hasContent) return;
+  async function send(over?: { to: Device; files: PickedFile[]; text: string }) {
+    const to = over?.to ?? chosen;
+    const fs = over?.files ?? files;
+    const tx = over?.text ?? text;
+    if (!to || (!fs.length && !tx.trim())) return;
     const summary =
-      files.length === 0 ? 'Text' : files.length === 1 ? files[0].path.split('/').pop()! : `${files.length} files`;
-    setJob({ to: chosen, phase: files.length ? 'uploading' : 'sending', progress: 0, summary });
+      fs.length === 0 ? 'Text' : fs.length === 1 ? fs[0].path.split('/').pop()! : `${fs.length} files`;
+    const beamId = Math.random().toString(36).slice(2);
+    setJob({ to: to, phase: fs.length ? 'uploading' : 'sending', progress: 0, summary, beamId });
     try {
       const share = await api.create({
-        text,
+        text: tx,
         expiresMinutes: 60,
         sender: me?.name || '',
-        files: files.map((f) => ({ name: f.path, size: f.file.size, storedSize: f.file.size, type: f.file.type })),
+        files: fs.map((f) => ({ name: f.path, size: f.file.size, storedSize: f.file.size, type: f.file.type })),
       });
-      if (files.length) {
+      if (fs.length) {
         const ac = new AbortController();
         abortRef.current = ac;
-        await uploadAll(share, share.owner!, files, null, (p: Progress) => {
+        await uploadAll(share, share.owner!, fs, null, (p: Progress) => {
           setJob((j) => (j ? { ...j, progress: p.sent / Math.max(p.total, 1) } : j));
         }, ac.signal);
       }
       setJob((j) => (j ? { ...j, phase: 'sending', progress: 0 } : j));
       const out =
-        chosen.id === 'host'
+        to.id === 'host'
           ? await guestApi.send(share.code, share.owner!)
-          : await api.send(share.code, share.owner!, chosen.id);
+          : await api.send(share.code, share.owner!, to.id);
       setJob((j) => (j ? { ...j, phase: (out.state as Phase) || 'waiting', outId: out.id } : j));
     } catch (e: any) {
       if (e.message === 'Cancelled') {
+        beam({ id: beamId, dir: 'out', name: to.name, status: 'cancelled' });
         setJob(null);
         return;
       }
       setJob((j) => (j ? { ...j, phase: 'failed', error: e.message } : j));
     }
   }
+
+  // Hand the files to the system share sheet: AirDrop on Apple devices, Quick Share on Android.
+  const [sharing, setSharing] = useState<number | null>(null);
+  async function shareNow(fs: PickedFile[] = files, tx: string = text) {
+    if (sharing !== null) return;
+    setSharing(0);
+    try {
+      await systemShare(
+        fs.map((f) => f.file),
+        tx,
+        (p) => setSharing(p),
+      );
+    } catch (e: any) {
+      if (e.needsTap) {
+        addFiles(fs);
+        if (tx) setText(tx);
+        toast(`Tap "${shareLabel()}" to open the share menu`);
+      } else toast(e.message);
+    } finally {
+      setSharing(null);
+    }
+  }
+
+  // Sends started by dropping on the island at the top.
+  const sendRef = useRef(send);
+  const shareRef = useRef(shareNow);
+  const jobRef = useRef(job);
+  sendRef.current = send;
+  shareRef.current = shareNow;
+  jobRef.current = job;
+  useEffect(() => {
+    const run = async () => {
+      const q = takeQuickSend();
+      if (!q) return;
+      const busy = jobRef.current && !['done', 'declined', 'failed', 'cancelled'].includes(jobRef.current.phase);
+      if (q.share) {
+        shareRef.current(q.files, q.text);
+        return;
+      }
+      if (!q.deviceId || busy) {
+        if (busy) toast('Added to Send. It goes out after the current transfer.');
+        if (!busy) setJob(null);
+        addFiles(q.files);
+        if (q.text) setText((cur) => (cur ? cur + '\n' : '') + q.text);
+        return;
+      }
+      let to: Device | undefined;
+      try {
+        const d = await api.devices();
+        to = [...d.paired, ...d.nearby].find((x) => x.id === q.deviceId);
+      } catch {
+        /* offline */
+      }
+      if (!to) {
+        toast("That device isn't around anymore");
+        addFiles(q.files);
+        return;
+      }
+      setFiles(q.files);
+      setText(q.text);
+      setTarget(to.id);
+      sendRef.current({ to, files: q.files, text: q.text });
+    };
+    run();
+    window.addEventListener(QUICK_EVENT, run);
+    return () => window.removeEventListener(QUICK_EVENT, run);
+  }, [addFiles]);
 
   async function cancel() {
     abortRef.current?.abort();
@@ -473,7 +583,7 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
         )}
       </div>
 
-      <button className="btn primary block" disabled={!hasContent || !chosen} onClick={send}>
+      <button className="btn primary block" disabled={!hasContent || !chosen} onClick={() => send()}>
         <Send size={20} aria-hidden />
         {!hasContent ? 'Choose files or write something' : !chosen ? 'Choose a device' : `Send to ${chosen.name}`}
       </button>
@@ -483,6 +593,12 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
           <Hash size={17} aria-hidden />
           {making !== null ? `Preparing ${Math.round(making * 100)}%` : 'Get a code instead'}
         </button>
+        {canSystemShare() ? (
+          <button className="btn ghost" disabled={!hasContent || sharing !== null} onClick={() => shareNow()}>
+            <Share size={17} aria-hidden />
+            {sharing !== null ? `Preparing ${Math.round(sharing * 100)}%` : shareLabel()}
+          </button>
+        ) : null}
         {canHotspot ? (
           <button className="btn ghost" onClick={() => setHotspot(true)}>
             <WifiOff size={17} aria-hidden /> No Wi-Fi? Send over a hotspot

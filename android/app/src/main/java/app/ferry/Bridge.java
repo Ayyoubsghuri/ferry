@@ -13,6 +13,9 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -68,6 +71,103 @@ final class Bridge {
         }
     }
 
+    // ---- Handing files to the system share sheet (Quick Share / AirDrop, other apps) ----
+
+    private final ArrayList<File> shareFiles = new ArrayList<>();
+    private FileOutputStream shareOut;
+
+    /** Starts a new batch: forgets files staged for an earlier share. */
+    @JavascriptInterface
+    public synchronized boolean shareReset() {
+        closeShareOut();
+        shareFiles.clear();
+        deleteTree(ShareProvider.root(act));
+        return true;
+    }
+
+    /** Starts staging one file; returns false if it can't be written. */
+    @JavascriptInterface
+    public synchronized boolean shareBegin(String name) {
+        closeShareOut();
+        try {
+            String clean = (name == null || name.trim().isEmpty() ? "file" : name)
+                    .replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_").trim();
+            File dir = new File(ShareProvider.root(act), String.valueOf(shareFiles.size()));
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            File f = new File(dir, clean);
+            shareOut = new FileOutputStream(f);
+            shareFiles.add(f);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean shareAppend(String base64) {
+        if (shareOut == null) return false;
+        try {
+            shareOut.write(Base64.decode(base64, Base64.DEFAULT));
+            return true;
+        } catch (Exception e) {
+            closeShareOut();
+            return false;
+        }
+    }
+
+    /** Opens the system share sheet with the staged files (and optional text). */
+    @JavascriptInterface
+    public synchronized void shareLaunch(final String text) {
+        closeShareOut();
+        final ArrayList<Uri> uris = new ArrayList<>();
+        for (File f : shareFiles) uris.add(ShareProvider.uriFor(f.getParentFile().getName(), f.getName()));
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent send;
+                    if (uris.isEmpty()) {
+                        send = new Intent(Intent.ACTION_SEND).setType("text/plain");
+                    } else if (uris.size() == 1) {
+                        send = new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.get(0))
+                                .setType(act.getContentResolver().getType(uris.get(0)));
+                    } else {
+                        send = new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                                .setType("*/*");
+                    }
+                    if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+                    if (!uris.isEmpty()) {
+                        ClipData clip = ClipData.newRawUri("", uris.get(0));
+                        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+                        send.setClipData(clip);
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
+                    act.startActivity(Intent.createChooser(send, "Share with Quick Share, AirDrop or an app"));
+                } catch (Exception e) {
+                    toast("Couldn't open the share menu: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void closeShareOut() {
+        if (shareOut != null) {
+            try {
+                shareOut.close();
+            } catch (Exception ignored) {
+            }
+            shareOut = null;
+        }
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
     // ---- Files shared to Ferry from other apps ----
 
     @JavascriptInterface
@@ -80,7 +180,10 @@ final class Bridge {
         try {
             return act.inbox.read(index, (long) offset, max);
         } catch (Exception e) {
-            return "";
+            // "" means end of file, so a failed read used to turn into an empty file.
+            // Tell the page it failed instead.
+            String m = e.getMessage();
+            return "!" + (m == null || m.isEmpty() ? e.getClass().getSimpleName() : m);
         }
     }
 

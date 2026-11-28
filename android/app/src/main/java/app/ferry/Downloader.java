@@ -67,7 +67,7 @@ final class Downloader {
             if (cd == null) cd = disposition;
             String type = c.getContentType() != null ? c.getContentType() : mime;
             name = fileName(url, cd, type);
-            long total = c.getContentLength();
+            long total = Build.VERSION.SDK_INT >= 24 ? c.getContentLengthLong() : c.getContentLength();
             saver = Saver.open(ctx, name, type);
             InputStream in = c.getInputStream();
             byte[] buf = new byte[256 * 1024];
@@ -84,6 +84,12 @@ final class Downloader {
                 }
             }
             in.close();
+            if (total >= 0 && done != total) {
+                throw new Exception("the transfer stopped early (" + done + " of " + total + " bytes)");
+            }
+            if (done == 0 && total < 0) {
+                throw new Exception("nothing was received");
+            }
             saver.finish();
             nm.notify(id, finished(ctx, saver));
             final String shown = saver.name;

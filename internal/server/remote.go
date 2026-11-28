@@ -43,7 +43,11 @@ func relay(w http.ResponseWriter, resp *http.Response) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		// Drop the connection so the browser reports a failed download instead of
+		// saving a cut-off (or empty) file as if it were complete.
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func codeParam(r *http.Request) (string, bool) {

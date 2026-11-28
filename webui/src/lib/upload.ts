@@ -108,6 +108,11 @@ export async function uploadAll(
           (n) => report(base + offset + n, i),
           signal,
         );
+        const sentLen = body instanceof Blob ? body.size : body.length;
+        if (sentLen === 0 || res.received <= offset) {
+          // The browser couldn't read the file (moved, deleted, permission gone) and sent nothing.
+          throw Object.assign(new Error(`Couldn't read ${files[i].path.split('/').pop()}. Pick it again.`), { status: 422 });
+        }
         offset = res.received;
         attempts = 0;
         report(base + offset, i);
@@ -117,7 +122,7 @@ export async function uploadAll(
           offset = e.data.received;
           continue;
         }
-        if (e.status === 404 || e.status === 403 || e.status === 413) throw e;
+        if (e.status === 404 || e.status === 403 || e.status === 413 || e.status === 422) throw e;
         attempts++;
         if (attempts > 8) throw e;
         report(base + offset, i, 'retrying');

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -524,6 +525,7 @@ func (s *Server) saveOffer(o Offer) {
 			return
 		}
 		buf := make([]byte, 256<<10)
+		var got int64
 		for {
 			n, rerr := resp.Body.Read(buf)
 			if n > 0 {
@@ -531,6 +533,7 @@ func (s *Server) saveOffer(o Offer) {
 					rerr = werr
 				}
 				done += int64(n)
+				got += int64(n)
 				p := float64(done) / float64(max64(total, 1))
 				oo, _ := s.setOffer(o.ID, func(x *Offer) { x.Progress = p })
 				if time.Since(lastNotify) > time.Second {
@@ -549,18 +552,26 @@ func (s *Server) saveOffer(o Offer) {
 				return
 			}
 		}
-		fh.Close()
+		cerr := fh.Close()
 		resp.Body.Close()
+		// Never keep a short or empty copy: the sender's connection can end early without an
+		// error (a proxy, a sleeping phone), and that used to leave empty files behind.
+		if got != f.Size || cerr != nil {
+			os.Remove(dst + ".part")
+			log.Printf("receive %s from %s: got %d of %d bytes", rel, o.FromName, got, f.Size)
+			fail(fmt.Sprintf("%s arrived incomplete. Try sending it again.", path.Base(f.Name)))
+			return
+		}
 		_ = os.Rename(dst+".part", dst)
 	}
-	path := s.cfg.SaveDir
+	saved := s.cfg.SaveDir
 	if len(savedTop) == 1 {
-		path = filepath.Join(s.cfg.SaveDir, savedTop[0])
+		saved = filepath.Join(s.cfg.SaveDir, savedTop[0])
 	}
-	o2, _ := s.setOffer(o.ID, func(x *Offer) { x.State, x.Progress, x.SavedPath = "done", 1, path })
-	s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: path})
+	o2, _ := s.setOffer(o.ID, func(x *Offer) { x.State, x.Progress, x.SavedPath = "done", 1, saved })
+	s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: saved})
 	s.notifySender(o2)
-	log.Printf("received %s from %s into %s", o.Summary, o.FromName, path)
+	log.Printf("received %s from %s into %s", o.Summary, o.FromName, saved)
 }
 
 func max64(a, b int64) int64 {
