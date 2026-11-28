@@ -31,20 +31,21 @@
 }
 
 :root[data-theme='dark'] {
-  --paper: #111815;
-  --surface: #18211d;
-  --surface-2: #212c27;
-  --ink: #e7ede8;
-  --ink-2: #a3b1aa;
-  --ink-3: #7b8a83;
-  --line: #2d3a34;
+  /* true black and neutral greys (no green tint); only the accent keeps Ferry's teal */
+  --paper: #000000;
+  --surface: #121212;
+  --surface-2: #1c1c1e;
+  --ink: #f2f2f2;
+  --ink-2: #a1a1a6;
+  --ink-3: #75757a;
+  --line: #2c2c2e;
   --accent: #5cc2a2;
-  --accent-soft: #1d3a31;
-  --danger: #f08a73;
-  --danger-soft: #3b211b;
+  --accent-soft: #13302a;
+  --danger: #ff8a73;
+  --danger-soft: #3a1d18;
   --focus: #5cc2a2;
   color-scheme: dark;
-  }
+}
 
 * {
   box-sizing: border-box;
@@ -1320,7 +1321,7 @@ button {
   width: min(900px, 100%);
   max-height: 100%;
   overflow: auto;
-  background: #18211d;
+  background: #121212;
   border-radius: 10px;
   padding: 16px;
   margin: 0;

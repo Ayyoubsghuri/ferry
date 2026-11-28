@@ -15,13 +15,13 @@ function line(b: BeamUpdate, compact: boolean): string {
     case 'preparing':
       return `Getting ready${pct}`;
     case 'connecting':
-      return 'Connecting…';
+      return b.detail || 'Connecting…';
     case 'waiting':
       return compact ? 'Waiting to accept…' : 'Connected · waiting for them to accept';
     case 'incoming':
       return b.detail || 'Wants to send you something';
     case 'transferring':
-      return (b.dir === 'out' ? 'Sending' : 'Receiving') + pct;
+      return (b.detail || (b.dir === 'out' ? 'Sending' : 'Receiving')) + pct;
     case 'done':
       return b.detail || (b.dir === 'out' ? 'Delivered' : 'Received');
     case 'declined':
@@ -89,7 +89,11 @@ export function BeamHost() {
     };
     const on = (e: Event) => {
       const u = (e as CustomEvent<BeamUpdate>).detail;
-      const prev = cur.current;
+      let prev = cur.current;
+      // "Phones touched" plays first; the transfer it starts continues the same island.
+      if (prev && prev.id.startsWith('touch-') && !isFinal(prev.status) && !u.id.startsWith('touch-')) {
+        prev = { ...prev, id: u.id };
+      }
       if (prev && prev.id !== u.id && isFinal(u.status) && !isFinal(prev.status)) return; // don't let an old result interrupt
       cur.current = u;
       setB(u);
@@ -131,8 +135,21 @@ export function BeamHost() {
       }
     };
     window.addEventListener(BEAM_EVENT, on);
+    // The NFC service on this phone says another phone just touched it.
+    let touchTimer: number | undefined;
+    const touched = () => {
+      const id = `touch-${Date.now()}`;
+      on(new CustomEvent(BEAM_EVENT, { detail: { id, dir: 'in', name: 'Phone touched', platform: 'android', status: 'connecting', detail: 'Connecting by touch…' } }));
+      window.clearTimeout(touchTimer);
+      touchTimer = window.setTimeout(() => {
+        if (cur.current?.id === id) on(new CustomEvent(BEAM_EVENT, { detail: { ...cur.current, status: 'cancelled' } }));
+      }, 15000);
+    };
+    window.addEventListener('ferry-touched', touched);
     return () => {
       window.removeEventListener(BEAM_EVENT, on);
+      window.removeEventListener('ferry-touched', touched);
+      window.clearTimeout(touchTimer);
       window.clearTimeout(timer.current);
     };
   }, []);

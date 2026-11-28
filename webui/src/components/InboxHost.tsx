@@ -38,9 +38,23 @@ export function InboxHost({
   const saveViaBrowser = useCallback(
     async (o: Offer) => {
       const src = srcOf(o);
+      // The Android app saves each file itself into Downloads/Ferry (folders kept, no zip)
+      // and reports back when every file is complete.
+      if (o.kind === 'files' && !guest && bridge?.saveOffer) {
+        bridge.saveOffer(JSON.stringify(o));
+        onActivity();
+        return;
+      }
       if (o.kind === 'files') {
-        if (o.count === 1 && o.files?.[0]) triggerDownload(fileUrl(src, o.files[0]));
-        else triggerDownload(zipUrl(src));
+        const list = o.files || [];
+        if (list.length > 0 && list.length <= 20) {
+          // Separate files rather than a zip to unpack. Browsers may ask once to allow
+          // several downloads.
+          for (let i = 0; i < list.length; i++) {
+            triggerDownload(fileUrl(src, list[i]));
+            if (i < list.length - 1) await new Promise((r) => setTimeout(r, 450));
+          }
+        } else triggerDownload(zipUrl(src));
       }
       if (guest) await guestApi.answer(o.id, 'done');
       else await api.offerDone(o.id, true);
@@ -145,6 +159,7 @@ export function InboxHost({
       if (seen === key) continue;
       beamed.current.set(o.id, key);
       const what = o.kind === 'text' ? 'a message' : o.count === 1 ? o.summary : `${o.count} files`;
+      const touch = !!o.byTouch;
       beam({
         id: o.id,
         dir: 'in',
@@ -156,10 +171,12 @@ export function InboxHost({
           st === 'incoming'
             ? `Wants to send ${what}`
             : st === 'done'
-              ? `Received ${what}`
+              ? `Received ${what}${touch ? ' by touch' : ''}`
               : st === 'failed'
                 ? o.error || "Couldn't receive"
-                : undefined,
+                : touch
+                  ? 'Receiving by touch'
+                  : undefined,
       });
     }
   }, [offers]);

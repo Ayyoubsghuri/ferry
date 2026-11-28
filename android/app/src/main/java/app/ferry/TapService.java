@@ -31,6 +31,10 @@ public class TapService extends HostApduService {
     public byte[] processCommandApdu(byte[] apdu, Bundle extras) {
         if (isSelect(apdu)) {
             payload = null;
+            // Let the person feel and see that the phones connected.
+            MainActivity.buzz(this, 40);
+            MainActivity a = MainActivity.current;
+            if (a != null && MainActivity.visible) a.emit("ferry-touched", "{}");
             // The local server is a quick HTTP call away; answer from a worker thread.
             new Thread(new Runnable() {
                 @Override

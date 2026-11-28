@@ -30,13 +30,26 @@ final class Saver {
     }
 
     static Saver open(Context ctx, String name, String mime) throws IOException {
+        return open(ctx, "", name, mime);
+    }
+
+    /** Saves into Downloads/Ferry/{@code subdir} ("a/b" keeps a received folder's structure). */
+    static Saver open(Context ctx, String subdir, String name, String mime) throws IOException {
         name = clean(name);
+        StringBuilder sub = new StringBuilder();
+        if (subdir != null) {
+            for (String part : subdir.split("/")) {
+                String t = part.trim();
+                if (t.isEmpty() || t.equals(".") || t.equals("..")) continue; // never climb out of Ferry
+                sub.append('/').append(clean(t));
+            }
+        }
         if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Ferry");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Ferry" + sub);
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             ContentResolver cr = ctx.getContentResolver();
             Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
@@ -45,7 +58,7 @@ final class Saver {
             if (os == null) throw new IOException("Couldn't open the file in Downloads");
             return new Saver(ctx, os, uri, null, name);
         }
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Ferry");
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Ferry" + sub);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         File f = new File(dir, name);

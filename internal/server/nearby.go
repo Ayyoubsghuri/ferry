@@ -62,7 +62,7 @@ func (s *Server) handleNearbyOffer(w http.ResponseWriter, r *http.Request) {
 	o.FP = trim(strings.ToLower(o.FP), 64)
 	tapped := taps.use(o.Tap)
 	o.Tap = ""
-	o.Unpaired, o.Auto = true, tapped
+	o.Unpaired, o.Auto, o.ByTouch = true, tapped, tapped
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
 	cleanOfferFiles(&o)
@@ -109,7 +109,11 @@ func (s *Server) handleNearbyStatus(w http.ResponseWriter, r *http.Request) {
 			if req.State == "declined" {
 				word = "Declined by "
 			}
-			s.hist.Update(o.historyID, func(e *HistoryEntry) { e.Status = word + o.ToName })
+			suffix := ""
+			if o.ByTouch && req.State == "done" {
+				suffix = " by touch"
+			}
+			s.hist.Update(o.historyID, func(e *HistoryEntry) { e.Status = word + o.ToName + suffix })
 		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

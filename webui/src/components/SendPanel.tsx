@@ -19,6 +19,7 @@ interface Job {
   error?: string;
   summary: string;
   beamId: string;
+  byTouch?: boolean;
 }
 
 const beamStatus: Record<Phase, BeamStatus> = {
@@ -204,7 +205,14 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
       platform: job.to.platform,
       status: beamStatus[job.phase] || 'connecting',
       progress: job.progress,
-      detail: job.phase === 'failed' ? job.error : job.phase === 'done' ? `Got ${job.summary}` : undefined,
+      detail:
+        job.phase === 'failed'
+          ? job.error
+          : job.phase === 'done'
+            ? `Got ${job.summary}${job.byTouch ? ' by touch' : ''}`
+            : job.byTouch
+              ? 'Sending by touch'
+              : undefined,
     });
   }, [job]);
 
@@ -220,7 +228,7 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
     const summary =
       fs.length === 0 ? 'Text' : fs.length === 1 ? fs[0].path.split('/').pop()! : `${fs.length} files`;
     const beamId = over?.beamId ?? Math.random().toString(36).slice(2);
-    setJob({ to: to, phase: fs.length ? 'uploading' : 'sending', progress: 0, summary, beamId });
+    setJob({ to: to, phase: fs.length ? 'uploading' : 'sending', progress: 0, summary, beamId, byTouch: !!over?.tap });
     try {
       const share = await api.create({
         text: tx,
@@ -353,7 +361,7 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
       const tx = textRef.current;
       if (!fs.length && !tx.trim()) return;
       const hold = Math.random().toString(36).slice(2);
-      beam({ id: hold, dir: 'out', name: info.name || 'Phone', platform: info.platform, status: 'connecting' });
+      beam({ id: hold, dir: 'out', name: info.name || 'Phone', platform: info.platform, status: 'connecting', detail: 'Phones touched · connecting…' });
       try {
         const peer = await api.tapPeer(info);
         const to: Device = { ...peer, online: true, paired: false };
@@ -664,16 +672,6 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
         <Send size={20} aria-hidden />
         {!hasContent ? 'Choose files or write something' : !chosen ? 'Choose a device' : `Send to ${chosen.name}`}
       </button>
-
-      {owner && bridge?.setBubbleEnabled && !bridge.bubbleEnabled() && !hasContent ? (
-        <button className="tap-hint off" onClick={() => bridge.setBubbleEnabled(true)}>
-          <Share size={20} aria-hidden />
-          <span>
-            <b>Send from Gallery without opening Ferry</b>
-            <small>Turn on the Ferry bubble. It shows at the top of other apps.</small>
-          </span>
-        </button>
-      ) : null}
 
       <div className="alt-actions">
         <button className="btn ghost" disabled={!hasContent || making !== null} onClick={makeCode}>

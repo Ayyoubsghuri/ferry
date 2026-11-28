@@ -27,7 +27,6 @@ Computers save to `Downloads/Ferry` (folder structure kept); phones and browsers
 - **Instant discovery** over UDP broadcast, with a subnet scan as fallback. Nothing to type.
 - **Codes, as an option.** On Send, *Get a code instead* gives a 6‑digit code valid for an hour. On the other device, type it under **Receive** to download — Ferry also looks on other devices on the Wi‑Fi for it.
 - **Touch to send (Android).** Pick files, then hold the back of your phone to another phone running Ferry. It sends straight away and the other phone saves it without asking, because the phones touched. Needs NFC on both phones and the same Wi‑Fi; each touch allows one transfer.
-- **Ferry bubble in Gallery (Android).** Turn it on and a small Ferry bubble sits at the top of other apps. Tap it to send your latest photos and videos to a device without leaving Gallery.
 - **Drop on the island.** Drag files over Ferry on a computer and an island drops down from the top with every nearby device. Let go on one to send. Dragged text can go straight to paired devices' clipboards.
 - **AirDrop and Quick Share.** *AirDrop or share* on Send opens the system share menu: AirDrop in Safari on a Mac or iPhone, Quick Share and other apps on Android.
 - **See it happen.** Every transfer plays a short connect animation, then an island at the top shows who you're connected to and the progress.
@@ -59,15 +58,15 @@ echo "some text" | ferry clip # send text to paired devices (no argument = clipb
 ferry message Pixel "on my way"
 ```
 
-On Windows, run `Ferry-3.4.0-windows-x64.exe <command>` from a terminal (rename it to `ferry.exe` for convenience).
+On Windows, run `Ferry-3.5.0-windows-x64.exe <command>` from a terminal (rename it to `ferry.exe` for convenience).
 
 ## Install
 
 | Platform      | File                           | Notes                                                                                                                                             |
 | ------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Android 7+    | `Ferry-3.4.0-android.apk`      | Allow "install unknown apps" for your browser or file manager.                                                                                    |
-| Windows 10/11 | `Ferry-3.4.0-windows-x64.exe`  | Single file. SmartScreen may warn because it isn't code‑signed ("More info → Run anyway"). Allow it through the firewall on **private** networks. |
-| Linux         | `Ferry-3.4.0-linux-x64.tar.gz` | Extract and run `./install.sh`, or just `./ferry`.                                                                                                |
+| Android 7+    | `Ferry-3.5.0-android.apk`      | Allow "install unknown apps" for your browser or file manager.                                                                                    |
+| Windows 10/11 | `Ferry-3.5.0-windows-x64.exe`  | Single file. SmartScreen may warn because it isn't code‑signed ("More info → Run anyway"). Allow it through the firewall on **private** networks. |
+| Linux         | `Ferry-3.5.0-linux-x64.tar.gz` | Extract and run `./install.sh`, or just `./ferry`.                                                                                                |
 | macOS         | built by the GitHub workflow   | Needs a Mac to build the menu‑bar version (see below).                                                                                            |
 
 ### Network

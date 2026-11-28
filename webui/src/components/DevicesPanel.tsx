@@ -177,14 +177,9 @@ function BackgroundCard({ me, setSetting }: { me: Me; setSetting: (p: Record<str
   const android = !!bridge?.batteryRestricted;
   const [restricted, setRestricted] = useState<boolean>(() => (android ? !!bridge.batteryRestricted() : false));
   const [onBoot, setOnBoot] = useState<boolean>(() => (android ? !!bridge.startOnBoot() : false));
-  const canBubble = android && !!bridge?.setBubbleEnabled;
-  const [bubble, setBubble] = useState<boolean>(() => (canBubble ? !!bridge.bubbleEnabled() : false));
   useEffect(() => {
     if (!android) return;
-    const check = () => {
-      setRestricted(!!bridge.batteryRestricted());
-      if (bridge.bubbleEnabled) setBubble(!!bridge.bubbleEnabled());
-    };
+    const check = () => setRestricted(!!bridge.batteryRestricted());
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
     return () => {
@@ -222,26 +217,6 @@ function BackgroundCard({ me, setSetting }: { me: Me; setSetting: (p: Record<str
               }}
             />
           </label>
-          {canBubble ? (
-            <label className="option" style={{ paddingTop: 0 }}>
-              <span className="otext">
-                <b>Ferry bubble in other apps</b>
-                <span>
-                  A small bubble at the top while you're in Gallery or any app. Tap it to send your latest photos
-                  without leaving. Swipe it up to hide it.
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                className="switch"
-                checked={bubble}
-                onChange={(e) => {
-                  bridge.setBubbleEnabled(e.target.checked);
-                  setBubble(e.target.checked);
-                }}
-              />
-            </label>
-          ) : null}
           {restricted ? (
             <div className="stack" style={{ gap: 8 }}>
               <p className="small" style={{ margin: 0 }}>

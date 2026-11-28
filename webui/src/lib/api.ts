@@ -137,6 +137,7 @@ export interface Offer {
   unpaired?: boolean;
   token?: string;
   local?: boolean;
+  byTouch?: boolean;
 }
 
 export interface Outgoing {
@@ -148,6 +149,7 @@ export interface Outgoing {
   state: 'waiting' | 'accepted' | 'saving' | 'done' | 'declined' | 'failed' | 'cancelled';
   progress: number;
   error?: string;
+  byTouch?: boolean;
 }
 
 export interface Clip {

@@ -56,7 +56,6 @@ public class ServerService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Bubble.update(this);
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopForegroundCompat();
             stopSelf();
@@ -288,6 +287,18 @@ public class ServerService extends Service {
                             });
                         }
                         clipSeq = seq;
+                    } catch (Exception ignored) {
+                    }
+                    // Accepted files are saved here, one by one into Downloads/Ferry (no zip),
+                    // even while the app is closed: touch-to-send and "receive without asking".
+                    try {
+                        JSONArray offers = new JSONObject(get("api/inbox")).getJSONArray("offers");
+                        for (int i = 0; i < offers.length(); i++) {
+                            JSONObject o = offers.getJSONObject(i);
+                            if ("files".equals(o.optString("kind")) && "accepted".equals(o.optString("state"))) {
+                                OfferSaver.save(ServerService.this, o);
+                            }
+                        }
                     } catch (Exception ignored) {
                     }
                     try {

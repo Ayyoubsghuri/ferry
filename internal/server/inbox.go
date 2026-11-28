@@ -42,8 +42,9 @@ type Offer struct {
 	Token        string    `json:"token,omitempty"` // lets the receiver fetch files and report back
 	FP           string    `json:"fp,omitempty"`    // sender's key fingerprint
 	Port         int       `json:"port,omitempty"`
-	Local        bool      `json:"local,omitempty"` // files are already on this device (sent from a browser)
-	Tap          string    `json:"tap,omitempty"`   // one-time token from touching phones; never shown in the inbox
+	Local        bool      `json:"local,omitempty"`   // files are already on this device (sent from a browser)
+	Tap          string    `json:"tap,omitempty"`     // one-time token from touching phones; never shown in the inbox
+	ByTouch      bool      `json:"byTouch,omitempty"` // the phones touched (NFC) to start this
 	FromIP       string    `json:"-"`
 	ToGuest      string    `json:"-"`
 }
@@ -59,6 +60,7 @@ type Outgoing struct {
 	Error     string    `json:"error,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	Unpaired  bool      `json:"unpaired,omitempty"`
+	ByTouch   bool      `json:"byTouch,omitempty"`
 	historyID string
 	token     string
 	toURL     string
@@ -157,7 +159,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		Size: size, Text: t.Text, Files: files, CreatedAt: time.Now(), Token: randomToken(16),
 		FromID: s.me.ID, FromName: s.me.Name, FromPlatform: s.me.Platform, FP: s.me.FP, Port: s.port, Tap: trim(req.Tap, 64),
 	}
-	out := &Outgoing{ID: o.ID, Code: t.Code, State: "waiting", CreatedAt: time.Now(), historyID: t.HistoryID, token: o.Token}
+	out := &Outgoing{ID: o.ID, Code: t.Code, State: "waiting", CreatedAt: time.Now(), historyID: t.HistoryID, token: o.Token, ByTouch: o.Tap != ""}
 	var resp struct{ State string }
 	if guest != nil {
 		o.Local, o.Unpaired, o.ToGuest, o.State = true, true, guest.ID, "pending"
@@ -191,7 +193,13 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	s.inbox.out[o.ID] = out
 	s.inbox.mu.Unlock()
 	if t.HistoryID != "" {
-		s.hist.Update(t.HistoryID, func(e *HistoryEntry) { e.Peer = out.ToName; e.Status = "Sent to " + out.ToName })
+		s.hist.Update(t.HistoryID, func(e *HistoryEntry) {
+			e.Peer = out.ToName
+			e.Status = "Sent to " + out.ToName
+			if out.ByTouch {
+				e.Status = "Sent by touch to " + out.ToName
+			}
+		})
 	}
 	writeJSON(w, 200, out)
 }
@@ -283,7 +291,11 @@ func (s *Server) handlePeerStatus(w http.ResponseWriter, r *http.Request, d *Tru
 	if o != nil && o.historyID != "" {
 		switch req.State {
 		case "done":
-			s.hist.Update(o.historyID, func(e *HistoryEntry) { e.Status = "Received by " + d.Name })
+			suffix := ""
+			if o.ByTouch {
+				suffix = " by touch"
+			}
+			s.hist.Update(o.historyID, func(e *HistoryEntry) { e.Status = "Received by " + d.Name + suffix })
 		case "declined":
 			s.hist.Update(o.historyID, func(e *HistoryEntry) { e.Status = "Declined by " + d.Name })
 		}
@@ -310,7 +322,7 @@ func (s *Server) handlePeerOffer(w http.ResponseWriter, r *http.Request, d *Trus
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
 	tapped := taps.use(o.Tap)
-	o.Tap, o.Auto = "", false
+	o.Tap, o.Auto, o.ByTouch = "", false, tapped
 	s.trust.Update(d.ID, func(t *TrustedDevice) { t.LastURL = o.URL })
 	s.inbox.mu.Lock()
 	s.inbox.offers = append([]*Offer{&o}, s.inbox.offers...)
@@ -435,7 +447,7 @@ func (s *Server) handleInboxDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.OK {
-		s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: "Downloads/Ferry"})
+		s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: "Downloads/Ferry", Status: touchStatus(o)})
 	}
 	s.notifySender(o)
 	writeJSON(w, 200, map[string]any{"state": o.State})
@@ -576,7 +588,7 @@ func (s *Server) saveOffer(o Offer) {
 		saved = filepath.Join(s.cfg.SaveDir, savedTop[0])
 	}
 	o2, _ := s.setOffer(o.ID, func(x *Offer) { x.State, x.Progress, x.SavedPath = "done", 1, saved })
-	s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: saved})
+	s.hist.Add(HistoryEntry{Direction: "received", Kind: "files", Summary: o.Summary, Count: o.Count, Size: o.Size, Peer: o.FromName, Path: saved, Status: touchStatus(o)})
 	s.notifySender(o2)
 	log.Printf("received %s from %s into %s", o.Summary, o.FromName, saved)
 }
@@ -827,4 +839,11 @@ func cleanOfferFiles(o *Offer) {
 		o.Size += f.Size
 	}
 	o.Summary = trim(o.Summary, 200)
+}
+
+func touchStatus(o Offer) string {
+	if o.ByTouch {
+		return "Received by touch"
+	}
+	return ""
 }

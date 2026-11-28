@@ -26,7 +26,7 @@ function readTheme(): 'light' | 'dark' {
 
 function applyTheme(t: 'light' | 'dark') {
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#111815' : '#E8ECE5');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#000000' : '#E8ECE5');
   try {
     (window as any).FerryAndroid?.setDarkMode?.(t === 'dark');
   } catch {

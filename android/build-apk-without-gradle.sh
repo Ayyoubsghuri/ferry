@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(cd .. && pwd)
 OUT=${OUT:-$ROOT/dist}
-VERSION=${VERSION:-3.4.0}
-VCODE=${VCODE:-30400}
+VERSION=${VERSION:-3.5.0}
+VCODE=${VCODE:-30500}
 B=build/manual
 rm -rf "$B" && mkdir -p "$B"/{res,classes,apk} "$OUT"
 

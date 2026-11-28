@@ -216,24 +216,17 @@ final class Bridge {
         });
     }
 
-    // ---- The bubble over other apps (Gallery…) ----
+    // ---- Saving received files (one by one, no zip) ----
 
     @JavascriptInterface
-    public boolean bubbleEnabled() {
+    public boolean saveOffer(String offerJson) {
         if (!act.isHomePage()) return false; // not for pages from other devices
-        return Bubble.enabled(act) && Bubble.canDraw(act);
-    }
-
-    @JavascriptInterface
-    public void setBubbleEnabled(final boolean on) {
-        if (!act.isHomePage()) return; // not for pages from other devices
-        act.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (on) act.enableBubble();
-                else Bubble.setEnabled(act, false);
-            }
-        });
+        try {
+            OfferSaver.save(act, new org.json.JSONObject(offerJson));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ---- Files shared to Ferry from other apps ----

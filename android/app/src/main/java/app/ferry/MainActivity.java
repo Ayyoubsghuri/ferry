@@ -71,6 +71,18 @@ public class MainActivity extends Activity {
     }
     private View rootView;
     static volatile boolean visible;
+    static volatile MainActivity current; // for the NFC service: show "phones touched" right away
+
+    /** A short buzz, so a touch is felt on both phones. */
+    static void buzz(android.content.Context ctx, long ms) {
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) ctx.getSystemService(VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            else v.vibrate(ms);
+        } catch (Exception ignored) {
+        }
+    }
     private PermissionRequest pendingCamera;
     private static final int REQ_CAMERA = 11;
     private static final int REQ_HOTSPOT = 12;
@@ -81,6 +93,7 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         rootView = root;
+        current = this;
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
@@ -124,6 +137,7 @@ public class MainActivity extends Activity {
             @Override
             public void onTap(final String json) {
                 // The other phone wrote this; re-serialize so only plain JSON data reaches the page.
+                buzz(MainActivity.this, 40);
                 try {
                     emit("ferry-tap", new org.json.JSONObject(json).toString());
                 } catch (Exception e) {
@@ -153,30 +167,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final int REQ_MEDIA = 13;
-
-    /** Turns the Gallery bubble on: asks for "display over other apps" and photo access. */
-    void enableBubble() {
-        Bubble.setEnabled(this, true);
-        if (Build.VERSION.SDK_INT >= 23) {
-            String[] perms = Build.VERSION.SDK_INT >= 33
-                    ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
-                    : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
-            boolean need = false;
-            for (String p : perms) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need = true;
-            if (need) requestPermissions(perms, REQ_MEDIA);
-        }
-        if (!Bubble.canDraw(this)) {
-            try {
-                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())));
-            }
-        }
-    }
-
     /** Fires a CustomEvent in the page; detail must already be valid JSON. */
     void emit(final String event, final String detailJson) {
         ui.post(new Runnable() {
@@ -189,11 +179,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (current == this) current = null;
+        super.onDestroy();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         visible = false;
         tap.apply(false);
-        Bubble.setAppVisible(this, false);
     }
 
     @Override
@@ -201,7 +196,6 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         tap.apply(true);
-        Bubble.setAppVisible(this, true);
         startServer(); // in case it was stopped from the notification
     }
 
@@ -264,7 +258,7 @@ public class MainActivity extends Activity {
     /** Matches the status and navigation bars to Ferry's light or dark look. */
     void applyTheme(boolean dark) {
         getSharedPreferences(BootReceiver.PREFS, MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
-        int bg = dark ? 0xFF111815 : 0xFFE8ECE5;
+        int bg = dark ? 0xFF000000 : 0xFFE8ECE5;
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setBackgroundColor(bg);
@@ -286,8 +280,8 @@ public class MainActivity extends Activity {
 
     private String splash(String msg) {
         boolean dark = darkMode();
-        String bg = dark ? "#111815" : "#E8ECE5";
-        String fg = dark ? "#E7EDE8" : "#17211E";
+        String bg = dark ? "#000000" : "#E8ECE5";
+        String fg = dark ? "#F2F2F2" : "#17211E";
         return "<html><body style='margin:0;height:100vh;display:flex;align-items:center;justify-content:center;"
                 + "background:" + bg + ";color:" + fg + ";font-family:sans-serif;text-align:center;padding:24px'>"
                 + "<p>" + msg + "</p></body></html>";
