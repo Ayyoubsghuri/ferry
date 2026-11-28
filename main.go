@@ -23,7 +23,7 @@ import (
 	"ferry/internal/webdist"
 )
 
-var version = "3.2.0"
+var version = "3.3.0"
 
 //go:embed assets/icon.png
 var iconPNG []byte
