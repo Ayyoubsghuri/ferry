@@ -6,12 +6,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Publish a release with this tag (e.g. v3.3.0). Leave empty to only build.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 env:
-  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '3.3.0' }}
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag || '3.3.0' }}
+  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
 
 jobs:
   windows-linux:
@@ -88,13 +94,26 @@ jobs:
           path: dist/*.apk
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A pushed v* tag, or a manual run with a tag filled in (Actions → Build apps → Run workflow).
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'v'))
     needs: [windows-linux, macos, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      - name: Release notes
+        run: |
+          f=".github/release-notes/${TAG}.md"
+          if [ -f "$f" ]; then cp "$f" notes.md; else echo "Ferry ${TAG#v}" > notes.md; fi
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Ferry ${{ env.TAG }}
+          body_path: notes.md
           files: dist/*
-          generate_release_notes: true
+          make_latest: true
+      - name: Fix the v3.2.0 release title
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release edit v3.2.0 --repo "$GITHUB_REPOSITORY" --title "Ferry v3.2.0" || true
