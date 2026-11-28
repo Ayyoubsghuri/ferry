@@ -734,6 +734,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer fh.Close()
+	if st, err := fh.Stat(); err != nil || st.Size() < f.StoredSize {
+		jsonErr(w, http.StatusGone, "This file didn't upload completely. Send it again.")
+		return
+	}
 	base := path.Base(f.Name)
 	ctype := f.Type
 	if t.Encrypted || ctype == "" {
@@ -835,18 +839,21 @@ func (s *Server) handleZip(w http.ResponseWriter, r *http.Request) {
 			ok = false
 			break
 		}
-		_, err = io.Copy(dst, fh)
+		n, err := io.Copy(dst, fh)
 		fh.Close()
-		if err != nil {
+		if err != nil || n != f.StoredSize {
 			ok = false
 			break
 		}
 	}
-	if ok && zw.Close() == nil {
-		s.store.With(func() { t.Downloads++ })
-		s.store.ArmBurn(t)
-		s.noteDownload(t)
+	if !ok || zw.Close() != nil {
+		// Headers are already out; abort so the download fails visibly rather than
+		// ending as a valid-looking but truncated zip.
+		panic(http.ErrAbortHandler)
 	}
+	s.store.With(func() { t.Downloads++ })
+	s.store.ArmBurn(t)
+	s.noteDownload(t)
 }
 
 // ---------- finding a code on other devices ----------

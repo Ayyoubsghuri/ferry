@@ -80,7 +80,10 @@ final class Bridge {
         try {
             return act.inbox.read(index, (long) offset, max);
         } catch (Exception e) {
-            return "";
+            // "" means end of file, so a failed read used to turn into an empty file.
+            // Tell the page it failed instead.
+            String m = e.getMessage();
+            return "!" + (m == null || m.isEmpty() ? e.getClass().getSimpleName() : m);
         }
     }
 

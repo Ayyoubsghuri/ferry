@@ -119,7 +119,7 @@ export function summarize(count: number, hasText: boolean, firstName?: string) {
 }
 
 /** Files/text another Android app shared to Ferry (via the app bridge). */
-export async function takeAndroidShared(): Promise<{ files: File[]; text: string } | null> {
+export async function takeAndroidShared(): Promise<{ files: File[]; text: string; failed: string[] } | null> {
   const bridge = (window as any).FerryAndroid;
   if (!bridge?.sharedItems) return null;
   let info: { files: { name: string; size: number; type: string }[]; text: string };
@@ -130,13 +130,19 @@ export async function takeAndroidShared(): Promise<{ files: File[]; text: string
   }
   if (!info.files.length && !info.text) return null;
   const files: File[] = [];
+  const failed: string[] = [];
   for (let i = 0; i < info.files.length; i++) {
     const meta = info.files[i];
     const parts: BlobPart[] = [];
     let offset = 0;
+    let broken = false;
     for (;;) {
       const b64: string = bridge.readShared(i, offset, 3 * 1024 * 1024);
       if (!b64) break;
+      if (b64.startsWith('!')) {
+        broken = true;
+        break;
+      }
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
@@ -144,8 +150,13 @@ export async function takeAndroidShared(): Promise<{ files: File[]; text: string
       offset += bytes.length;
       await new Promise((r) => setTimeout(r, 0)); // keep the UI responsive
     }
+    // Don't hand over an empty or cut-off copy of a file we couldn't read.
+    if (broken || (meta.size > 0 && offset !== meta.size)) {
+      failed.push(meta.name);
+      continue;
+    }
     files.push(new File(parts, meta.name, { type: meta.type || 'application/octet-stream' }));
   }
   bridge.clearShared();
-  return { files, text: info.text };
+  return { files, text: info.text, failed };
 }

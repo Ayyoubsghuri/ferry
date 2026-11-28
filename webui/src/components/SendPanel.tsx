@@ -4,6 +4,7 @@ import { api, guestApi, type Device, type Me, type Outgoing } from '../lib/api';
 import { filesFromDrop, uploadAll, type PickedFile, type Progress } from '../lib/upload';
 import { formatBytes, isAndroidApp, supportsFolderPick, takeAndroidShared } from '../lib/util';
 import { KindIcon, Progress as Bar, QR, Sheet, toast } from './common';
+import { beam, type BeamStatus } from '../lib/beam';
 import { PlatformIcon } from './DevicesPanel';
 
 type Phase = 'compose' | 'uploading' | 'sending' | Outgoing['state'];
@@ -15,7 +16,21 @@ interface Job {
   outId?: string;
   error?: string;
   summary: string;
+  beamId: string;
 }
+
+const beamStatus: Record<Phase, BeamStatus> = {
+  compose: 'connecting',
+  uploading: 'preparing',
+  sending: 'connecting',
+  waiting: 'waiting',
+  accepted: 'transferring',
+  saving: 'transferring',
+  done: 'done',
+  declined: 'declined',
+  failed: 'failed',
+  cancelled: 'cancelled',
+};
 
 /**
  * Pick files or write a note, choose a device, send. The other device gets an
@@ -144,6 +159,13 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
         setJob(null);
         if (got.files.length) addFiles(got.files.map((f) => ({ file: f, path: f.name })));
         if (got.text) setText(got.text);
+        if (got.failed.length) {
+          toast(
+            got.failed.length === 1
+              ? `Couldn't read ${got.failed[0]}. Share it to Ferry again.`
+              : `Couldn't read ${got.failed.length} files. Share them to Ferry again.`,
+          );
+        }
         window.dispatchEvent(new Event('ferry-show-send'));
       } finally {
         reading = false;
@@ -170,6 +192,20 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
     return () => clearInterval(t);
   }, [job, owner]);
 
+  // Drive the connect animation from the job's progress.
+  useEffect(() => {
+    if (!job) return;
+    beam({
+      id: job.beamId,
+      dir: 'out',
+      name: job.to.name,
+      platform: job.to.platform,
+      status: beamStatus[job.phase] || 'connecting',
+      progress: job.progress,
+      detail: job.phase === 'failed' ? job.error : job.phase === 'done' ? `Got ${job.summary}` : undefined,
+    });
+  }, [job]);
+
   const totalSize = files.reduce((n, f) => n + f.file.size, 0);
   const hasContent = files.length > 0 || text.trim().length > 0;
   const chosen = devices?.find((d) => d.id === target) || null;
@@ -178,7 +214,8 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
     if (!chosen || !hasContent) return;
     const summary =
       files.length === 0 ? 'Text' : files.length === 1 ? files[0].path.split('/').pop()! : `${files.length} files`;
-    setJob({ to: chosen, phase: files.length ? 'uploading' : 'sending', progress: 0, summary });
+    const beamId = Math.random().toString(36).slice(2);
+    setJob({ to: chosen, phase: files.length ? 'uploading' : 'sending', progress: 0, summary, beamId });
     try {
       const share = await api.create({
         text,
@@ -201,6 +238,7 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
       setJob((j) => (j ? { ...j, phase: (out.state as Phase) || 'waiting', outId: out.id } : j));
     } catch (e: any) {
       if (e.message === 'Cancelled') {
+        beam({ id: beamId, dir: 'out', name: chosen.name, status: 'cancelled' });
         setJob(null);
         return;
       }

@@ -7,6 +7,7 @@ import { DeviceSheet } from './components/DeviceSheet';
 import { DevicesPanel } from './components/DevicesPanel';
 import { HistoryPanel } from './components/HistoryPanel';
 import { InboxHost } from './components/InboxHost';
+import { BeamHost } from './components/Beam';
 import { ChatSheet, type ChatTarget } from './components/ChatSheet';
 import { CodeEntry, ToastHost } from './components/common';
 
@@ -273,6 +274,7 @@ export default function App() {
       ) : null}
       {chat ? <ChatSheet target={chat} onClose={() => setChat(null)} /> : null}
       {sheet ? <DeviceSheet info={info} onClose={() => setSheet(false)} /> : null}
+      <BeamHost />
       <ToastHost />
     </div>
   );

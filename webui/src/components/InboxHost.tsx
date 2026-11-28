@@ -5,6 +5,7 @@ import { copyText, formatBytes, triggerDownload } from '../lib/util';
 import { KindIcon, Progress, Sheet, toast } from './common';
 import { PlatformIcon } from './DevicesPanel';
 import { Preview, previewKind } from './Preview';
+import { beam, type BeamStatus } from '../lib/beam';
 
 const srcOf = (o: Offer): Source => (o.local ? { code: o.code } : { code: o.code, remote: o.url, token: o.token });
 
@@ -120,6 +121,48 @@ export function InboxHost({
     const t = setTimeout(() => setMsg(null), 12000);
     return () => clearTimeout(t);
   }, [msg]);
+
+  // Play the connect animation for incoming transfers and follow them to the end.
+  const beamed = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const o of offers) {
+      const st: BeamStatus | null =
+        o.state === 'pending'
+          ? 'incoming'
+          : o.state === 'accepted' || o.state === 'saving'
+            ? 'transferring'
+            : o.state === 'done'
+              ? 'done'
+              : o.state === 'failed'
+                ? 'failed'
+                : o.state === 'declined'
+                  ? 'cancelled'
+                  : null;
+      if (!st) continue;
+      const seen = beamed.current.get(o.id);
+      if (seen === undefined && st !== 'incoming' && st !== 'transferring' && !(o.auto && st === 'done')) continue; // old news
+      const key = `${st}:${Math.round((o.progress || 0) * 100)}`;
+      if (seen === key) continue;
+      beamed.current.set(o.id, key);
+      const what = o.kind === 'text' ? 'a message' : o.count === 1 ? o.summary : `${o.count} files`;
+      beam({
+        id: o.id,
+        dir: 'in',
+        name: o.fromName,
+        platform: o.fromPlatform,
+        status: st,
+        progress: o.progress,
+        detail:
+          st === 'incoming'
+            ? `Wants to send ${what}`
+            : st === 'done'
+              ? `Received ${what}`
+              : st === 'failed'
+                ? o.error || "Couldn't receive"
+                : undefined,
+      });
+    }
+  }, [offers]);
 
   // Quietly finished automatic transfers become a toast.
   useEffect(() => {
