@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -172,7 +173,8 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct{ Pin string }
 	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
-	if strings.TrimSpace(req.Pin) != s.settings.Get().AccessPin {
+	want := s.settings.Get().AccessPin
+	if want == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Pin)), []byte(want)) != 1 {
 		s.limiter.miss(ip)
 		jsonErr(w, http.StatusForbidden, "That PIN isn't right. It's shown in Ferry on this device, under Devices.")
 		return

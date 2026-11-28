@@ -54,6 +54,21 @@ public class MainActivity extends Activity {
     final SharedInbox inbox = new SharedInbox(this);
     Hotspot hotspot;
     TapReader tap;
+    // The page in the WebView right now, and the device page opened after joining a hotspot.
+    // Bridge calls check these: a page from some other device on the network must not read
+    // the clipboard, save files, open the hotspot and so on.
+    private volatile String pageUrl = "";
+    private volatile String joinedBase;
+
+    boolean isHomePage() {
+        String u = pageUrl;
+        return u != null && u.startsWith(HOME);
+    }
+
+    boolean isJoinedPage() {
+        String u = pageUrl, b = joinedBase;
+        return joined && b != null && u != null && u.startsWith(b);
+    }
     private View rootView;
     static volatile boolean visible;
     private PermissionRequest pendingCamera;
@@ -143,6 +158,7 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override
             public void run() {
+                if (!isHomePage()) return;
                 web.evaluateJavascript("window.dispatchEvent(new CustomEvent('" + event + "',{detail:" + detailJson + "}))", null);
             }
         });
@@ -354,7 +370,18 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            pageUrl = url;
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            pageUrl = url;
+        }
+
+        @Override
         public void onPageFinished(WebView view, String url) {
+            pageUrl = url;
             if (url.startsWith(HOME) && inbox.hasPending()) {
                 view.evaluateJavascript("window.dispatchEvent(new Event('ferry-shared'))", null);
             }
@@ -439,6 +466,17 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** "http://host:port/" for a URL, so a joined page is matched by its whole origin. */
+    static String originOf(String url) {
+        try {
+            Uri u = Uri.parse(url);
+            if (u.getScheme() == null || u.getHost() == null) return null;
+            return u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "") + "/";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     static String jsq(String s) {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ") + "'";
     }
@@ -446,6 +484,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     void joinHotspot(final String ssid, final String pass, final String url) {
         leaveHotspot(false);
+        joinedBase = originOf(url);
         final ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         emitJoin("connecting", null);
         if (Build.VERSION.SDK_INT >= 29) {

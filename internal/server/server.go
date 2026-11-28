@@ -310,7 +310,29 @@ func (s *Server) routes() http.Handler {
 		jsonErr(w, http.StatusNotFound, "Unknown API route")
 	})
 	mux.Handle("/", s.uiHandler())
-	return securityHeaders(s.gate(mux))
+	return securityHeaders(sameOrigin(s.gate(mux)))
+}
+
+// sameOrigin blocks cross-site requests that change something. A web page in a browser on
+// this computer could otherwise POST to 127.0.0.1 (counted as the owner) and change
+// settings, pair a device or send files. Browsers always send Origin on such requests;
+// Ferry's own pages send a matching one, and other Ferry devices, the CLI and the Android
+// app send none.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			if o := r.Header.Get("Origin"); o != "" && strings.HasPrefix(r.URL.Path, "/api/") {
+				u, err := url.Parse(o)
+				if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+					jsonErr(w, http.StatusForbidden, "Cross-site request blocked")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {

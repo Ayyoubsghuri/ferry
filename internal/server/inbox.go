@@ -306,6 +306,7 @@ func (s *Server) handlePeerOffer(w http.ResponseWriter, r *http.Request, d *Trus
 	}
 	o.URL = baseURL(clientIP(r), p)
 	o.FromID, o.FromName, o.FromPlatform, o.FP, o.Unpaired = d.ID, d.Name, d.Platform, d.FP, false
+	cleanOfferFiles(&o)
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
 	tapped := taps.use(o.Tap)
@@ -494,7 +495,9 @@ func (s *Server) saveOffer(o Offer) {
 		}
 		rel := renamed[top] + strings.TrimPrefix(f.Name, top)
 		dst := filepath.Join(s.cfg.SaveDir, filepath.FromSlash(rel))
-		if !strings.HasPrefix(filepath.Clean(dst), filepath.Clean(s.cfg.SaveDir)) {
+		// Names come from the sender: the file must land inside the save folder, not in a
+		// sibling such as "Ferry-other" or anywhere else.
+		if r, err := filepath.Rel(s.cfg.SaveDir, dst); err != nil || r == "." || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r) {
 			continue
 		}
 		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -805,4 +808,23 @@ func (s *Server) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
 	_ = os.MkdirAll(p, 0o755)
 	s.cfg.OpenPath(p)
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// cleanOfferFiles makes the names and sizes in an offer from another device safe to use.
+func cleanOfferFiles(o *Offer) {
+	if len(o.Files) > 20000 {
+		o.Files = o.Files[:20000]
+	}
+	o.Size, o.Count = 0, len(o.Files)
+	for i := range o.Files {
+		f := &o.Files[i]
+		f.Name = cleanName(f.Name)
+		f.ID = trim(f.ID, 12)
+		f.Type = trim(f.Type, 120)
+		if f.Size < 0 {
+			f.Size = 0
+		}
+		o.Size += f.Size
+	}
+	o.Summary = trim(o.Summary, 200)
 }

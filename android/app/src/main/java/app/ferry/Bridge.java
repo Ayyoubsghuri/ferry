@@ -35,6 +35,7 @@ final class Bridge {
 
     @JavascriptInterface
     public synchronized String beginSave(String name, String mime) {
+        if (!(act.isHomePage() || act.isJoinedPage())) return ""; // not for pages from other devices
         try {
             String id = String.valueOf(nextId++);
             saves.put(id, Saver.open(act, name, mime));
@@ -47,6 +48,7 @@ final class Bridge {
 
     @JavascriptInterface
     public synchronized void appendChunk(String id, String base64) {
+        if (!(act.isHomePage() || act.isJoinedPage())) return; // not for pages from other devices
         Saver s = saves.get(id);
         if (s == null) return;
         try {
@@ -60,6 +62,7 @@ final class Bridge {
 
     @JavascriptInterface
     public synchronized void finishSave(String id) {
+        if (!(act.isHomePage() || act.isJoinedPage())) return; // not for pages from other devices
         Saver s = saves.remove(id);
         if (s == null) return;
         try {
@@ -79,6 +82,7 @@ final class Bridge {
     /** Starts a new batch: forgets files staged for an earlier share. */
     @JavascriptInterface
     public synchronized boolean shareReset() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         closeShareOut();
         shareFiles.clear();
         deleteTree(ShareProvider.root(act));
@@ -88,6 +92,7 @@ final class Bridge {
     /** Starts staging one file; returns false if it can't be written. */
     @JavascriptInterface
     public synchronized boolean shareBegin(String name) {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         closeShareOut();
         try {
             String clean = (name == null || name.trim().isEmpty() ? "file" : name)
@@ -106,6 +111,7 @@ final class Bridge {
 
     @JavascriptInterface
     public synchronized boolean shareAppend(String base64) {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         if (shareOut == null) return false;
         try {
             shareOut.write(Base64.decode(base64, Base64.DEFAULT));
@@ -119,6 +125,7 @@ final class Bridge {
     /** Opens the system share sheet with the staged files (and optional text). */
     @JavascriptInterface
     public synchronized void shareLaunch(final String text) {
+        if (!act.isHomePage()) return; // not for pages from other devices
         closeShareOut();
         final ArrayList<Uri> uris = new ArrayList<>();
         for (File f : shareFiles) uris.add(ShareProvider.uriFor(f.getParentFile().getName(), f.getName()));
@@ -172,17 +179,20 @@ final class Bridge {
 
     @JavascriptInterface
     public boolean tapSupported() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         return TapReader.supported(act);
     }
 
     @JavascriptInterface
     public boolean tapEnabled() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         return TapReader.enabled(act);
     }
 
     /** On while Send has something picked: touching another phone with Ferry sends it there. */
     @JavascriptInterface
     public void setTapReady(final boolean ready) {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -193,6 +203,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void openNfcSettings() {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -209,11 +220,13 @@ final class Bridge {
 
     @JavascriptInterface
     public String sharedItems() {
+        if (!(act.isHomePage() || act.isJoinedPage())) return ""; // not for pages from other devices
         return act.inbox.describe();
     }
 
     @JavascriptInterface
     public String readShared(int index, double offset, int max) {
+        if (!(act.isHomePage() || act.isJoinedPage())) return ""; // not for pages from other devices
         try {
             return act.inbox.read(index, (long) offset, max);
         } catch (Exception e) {
@@ -226,6 +239,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void clearShared() {
+        if (!(act.isHomePage() || act.isJoinedPage())) return; // not for pages from other devices
         act.inbox.clear();
     }
 
@@ -233,6 +247,7 @@ final class Bridge {
 
     @JavascriptInterface
     public String getClipboard() {
+        if (!act.isHomePage()) return ""; // not for pages from other devices
         final String[] out = {""};
         final CountDownLatch done = new CountDownLatch(1);
         act.runOnUiThread(new Runnable() {
@@ -259,6 +274,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void setClipboard(final String text) {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -270,6 +286,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void openDownloads() {
+        if (!(act.isHomePage() || act.isJoinedPage())) return; // not for pages from other devices
         try {
             act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception e) {
@@ -279,16 +296,19 @@ final class Bridge {
 
     @JavascriptInterface
     public boolean hotspotSupported() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         return Hotspot.supported();
     }
 
     @JavascriptInterface
     public String hotspotState() {
+        if (!act.isHomePage()) return ""; // not for pages from other devices
         return act.hotspot.state();
     }
 
     @JavascriptInterface
     public void startHotspot() {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -299,6 +319,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void stopHotspot() {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -311,6 +332,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void joinHotspot(final String ssid, final String pass, final String url) {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -321,6 +343,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void leaveHotspot() {
+        if (!(act.isHomePage() || act.isJoinedPage())) return; // not for pages from other devices
         act.leaveHotspot(true);
     }
 
@@ -345,6 +368,7 @@ final class Bridge {
 
     @JavascriptInterface
     public boolean batteryRestricted() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         if (Build.VERSION.SDK_INT < 23) return false;
         PowerManager pm = (PowerManager) act.getSystemService(Context.POWER_SERVICE);
         return !pm.isIgnoringBatteryOptimizations(act.getPackageName());
@@ -352,6 +376,7 @@ final class Bridge {
 
     @JavascriptInterface
     public void requestBatteryExemption() {
+        if (!act.isHomePage()) return; // not for pages from other devices
         if (Build.VERSION.SDK_INT < 23) return;
         try {
             act.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -367,11 +392,13 @@ final class Bridge {
 
     @JavascriptInterface
     public boolean startOnBoot() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
         return act.getSharedPreferences(BootReceiver.PREFS, Context.MODE_PRIVATE).getBoolean(BootReceiver.KEY, true);
     }
 
     @JavascriptInterface
     public void setStartOnBoot(boolean on) {
+        if (!act.isHomePage()) return; // not for pages from other devices
         act.getSharedPreferences(BootReceiver.PREFS, Context.MODE_PRIVATE).edit().putBoolean(BootReceiver.KEY, on).apply();
     }
 

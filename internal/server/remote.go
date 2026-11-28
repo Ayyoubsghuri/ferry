@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 )
@@ -15,6 +16,14 @@ func (s *Server) remoteRequest(r *http.Request, path string, stream bool) (*http
 	base, err := cleanPeerBase(r.URL.Query().Get("u"))
 	if err != nil {
 		return nil, err
+	}
+	// Never relay to this device itself or to other services on this machine: the request
+	// would arrive from loopback and count as the owner, skipping the access PIN and limits.
+	if u, err := url.Parse(base); err == nil {
+		ip := net.ParseIP(u.Hostname())
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || (s.isOwnIP(ip.String()) && urlPort(u) == s.port) {
+			return nil, fmt.Errorf("not a different device")
+		}
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), "GET", base+path, nil)
 	if rg := r.Header.Get("Range"); rg != "" {

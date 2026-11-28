@@ -65,9 +65,7 @@ func (s *Server) handleNearbyOffer(w http.ResponseWriter, r *http.Request) {
 	o.Unpaired, o.Auto = true, tapped
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
-	if len(o.Files) > 20000 {
-		o.Files = o.Files[:20000]
-	}
+	cleanOfferFiles(&o)
 	s.inbox.mu.Lock()
 	s.inbox.offers = append([]*Offer{&o}, s.inbox.offers...)
 	if len(s.inbox.offers) > 100 {
