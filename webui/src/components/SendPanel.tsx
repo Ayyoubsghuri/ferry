@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpFromLine, FolderUp, Plus, X, Send, Check, RefreshCw, Globe, Hash, WifiOff, Trash2, Share } from 'lucide-react';
-import { api, guestApi, type Device, type Me, type Outgoing } from '../lib/api';
+import { ArrowUpFromLine, FolderUp, Plus, X, Send, Check, RefreshCw, Globe, Hash, WifiOff, Trash2, Share, Nfc } from 'lucide-react';
+import { api, guestApi, type Device, type Me, type Outgoing, type TapInfo } from '../lib/api';
 import { filesFromDrop, uploadAll, type PickedFile, type Progress } from '../lib/upload';
 import { formatBytes, isAndroidApp, supportsFolderPick, takeAndroidShared } from '../lib/util';
 import { KindIcon, Progress as Bar, QR, Sheet, toast } from './common';
@@ -212,14 +212,14 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
   const hasContent = files.length > 0 || text.trim().length > 0;
   const chosen = devices?.find((d) => d.id === target) || null;
 
-  async function send(over?: { to: Device; files: PickedFile[]; text: string }) {
+  async function send(over?: { to: Device; files: PickedFile[]; text: string; tap?: string; beamId?: string }) {
     const to = over?.to ?? chosen;
     const fs = over?.files ?? files;
     const tx = over?.text ?? text;
     if (!to || (!fs.length && !tx.trim())) return;
     const summary =
       fs.length === 0 ? 'Text' : fs.length === 1 ? fs[0].path.split('/').pop()! : `${fs.length} files`;
-    const beamId = Math.random().toString(36).slice(2);
+    const beamId = over?.beamId ?? Math.random().toString(36).slice(2);
     setJob({ to: to, phase: fs.length ? 'uploading' : 'sending', progress: 0, summary, beamId });
     try {
       const share = await api.create({
@@ -239,7 +239,7 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
       const out =
         to.id === 'host'
           ? await guestApi.send(share.code, share.owner!)
-          : await api.send(share.code, share.owner!, to.id);
+          : await api.send(share.code, share.owner!, to.id, over?.tap);
       setJob((j) => (j ? { ...j, phase: (out.state as Phase) || 'waiting', outId: out.id } : j));
     } catch (e: any) {
       if (e.message === 'Cancelled') {
@@ -317,6 +317,60 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
     window.addEventListener(QUICK_EVENT, run);
     return () => window.removeEventListener(QUICK_EVENT, run);
   }, [addFiles]);
+
+  // Touch to send (Android, NFC): while something is picked, touching another phone that
+  // runs Ferry sends it there, and that phone takes it without asking.
+  const bridge = (window as any).FerryAndroid;
+  const canTap = owner && !!bridge?.tapSupported?.();
+  const [nfcOn, setNfcOn] = useState(() => !!bridge?.tapEnabled?.());
+  const busyNow = !!job && !['done', 'declined', 'failed', 'cancelled'].includes(job.phase);
+  const tapReady = canTap && active && hasContent && !busyNow && !codeView;
+  useEffect(() => {
+    if (!canTap) return;
+    bridge.setTapReady(tapReady);
+    return () => bridge.setTapReady(false);
+  }, [canTap, tapReady, bridge]);
+  useEffect(() => {
+    if (!canTap) return;
+    const check = () => setNfcOn(!!bridge.tapEnabled());
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [canTap, bridge]);
+  const filesRef = useRef(files);
+  const textRef = useRef(text);
+  filesRef.current = files;
+  textRef.current = text;
+  useEffect(() => {
+    if (!canTap) return;
+    const onTap = async (e: Event) => {
+      const info = (e as CustomEvent<TapInfo>).detail;
+      if (!info?.id || jobRef.current && !['done', 'declined', 'failed', 'cancelled'].includes(jobRef.current.phase)) return;
+      const fs = filesRef.current;
+      const tx = textRef.current;
+      if (!fs.length && !tx.trim()) return;
+      const hold = Math.random().toString(36).slice(2);
+      beam({ id: hold, dir: 'out', name: info.name || 'Phone', platform: info.platform, status: 'connecting' });
+      try {
+        const peer = await api.tapPeer(info);
+        const to: Device = { ...peer, online: true, paired: false };
+        setTarget(to.id);
+        sendRef.current({ to, files: fs, text: tx, tap: info.tap, beamId: hold });
+      } catch (err: any) {
+        beam({ id: hold, dir: 'out', name: info.name || 'Phone', platform: info.platform, status: 'failed', detail: err.message });
+      }
+    };
+    const onErr = (e: Event) => toast(String((e as CustomEvent).detail || "Couldn't read the other phone"));
+    window.addEventListener('ferry-tap', onTap);
+    window.addEventListener('ferry-tap-error', onErr);
+    return () => {
+      window.removeEventListener('ferry-tap', onTap);
+      window.removeEventListener('ferry-tap-error', onErr);
+    };
+  }, [canTap]);
 
   async function cancel() {
     abortRef.current?.abort();
@@ -521,6 +575,29 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {canTap && hasContent ? (
+        nfcOn ? (
+          <div className="tap-hint" role="status">
+            <span className="tap-phones" aria-hidden>
+              <i />
+              <i />
+            </span>
+            <span>
+              <b>Or touch phones to send</b>
+              <small>Hold the back of this phone to another phone with Ferry. It saves it right away.</small>
+            </span>
+          </div>
+        ) : (
+          <button className="tap-hint off" onClick={() => bridge.openNfcSettings()}>
+            <Nfc size={20} aria-hidden />
+            <span>
+              <b>Turn on NFC to send by touching phones</b>
+              <small>Opens settings</small>
+            </span>
+          </button>
+        )
       ) : null}
 
       <div className="field">

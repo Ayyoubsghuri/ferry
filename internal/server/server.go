@@ -262,6 +262,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/pair/join", s.ownerOnly(s.handlePairJoin))
 	mux.HandleFunc("POST /api/pair/accept", s.handlePairAccept)
 	mux.HandleFunc("POST /api/send", s.ownerOnly(s.handleSend))
+	mux.HandleFunc("POST /api/tap/arm", s.ownerOnly(s.handleTapArm))
+	mux.HandleFunc("POST /api/tap/peer", s.ownerOnly(s.handleTapPeer))
 	mux.HandleFunc("GET /api/outbox", s.ownerOnly(s.handleOutbox))
 	mux.HandleFunc("GET /api/inbox", s.ownerOnly(s.handleInbox))
 	mux.HandleFunc("POST /api/inbox/{id}/accept", s.ownerOnly(s.handleInboxAccept))

@@ -103,6 +103,18 @@ export interface Device {
   syncClipboard?: boolean;
 }
 
+/** What a phone hands over by NFC when another phone running Ferry touches it. */
+export interface TapInfo {
+  v: number;
+  id: string;
+  name: string;
+  platform: string;
+  port: number;
+  fp: string;
+  ips: string[];
+  tap: string;
+}
+
 export interface Offer {
   id: string;
   fromId: string;
@@ -209,8 +221,9 @@ export const api = {
   pairCancel: () => req('/api/pair', { method: 'DELETE' }),
   pairJoin: (p: { url: string; token?: string; pin?: string; fp?: string }) =>
     req<{ device: Device }>('/api/pair/join', json('POST', p)),
-  send: (code: string, owner: string, deviceId: string) =>
-    req<Outgoing>('/api/send', json('POST', { code, owner, deviceId })),
+  send: (code: string, owner: string, deviceId: string, tap?: string) =>
+    req<Outgoing>('/api/send', json('POST', { code, owner, deviceId, tap })),
+  tapPeer: (p: TapInfo) => req<Device>('/api/tap/peer', json('POST', p)),
   outbox: () => req<{ outgoing: Outgoing[] }>('/api/outbox'),
   inbox: () => req<{ offers: Offer[] }>('/api/inbox'),
   accept: (id: string) => req<{ state: string; saveDir: string }>(`/api/inbox/${id}/accept`, json('POST', {})),

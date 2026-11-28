@@ -60,7 +60,9 @@ func (s *Server) handleNearbyOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	o.FromPlatform = trim(o.FromPlatform, 20)
 	o.FP = trim(strings.ToLower(o.FP), 64)
-	o.Unpaired, o.Auto = true, false
+	tapped := taps.use(o.Tap)
+	o.Tap = ""
+	o.Unpaired, o.Auto = true, tapped
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
 	if len(o.Files) > 20000 {
@@ -72,7 +74,12 @@ func (s *Server) handleNearbyOffer(w http.ResponseWriter, r *http.Request) {
 		s.inbox.offers = s.inbox.offers[:100]
 	}
 	s.inbox.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"state": "pending"})
+	state := "pending"
+	if tapped {
+		// The phones touched: take it without asking, like a paired device set to auto-accept.
+		state = s.acceptOffer(o.ID)
+	}
+	writeJSON(w, 200, map[string]any{"state": state})
 }
 
 // handleNearbyStatus: an unpaired receiver reports progress back, proving itself with the

@@ -43,6 +43,7 @@ type Offer struct {
 	FP           string    `json:"fp,omitempty"`    // sender's key fingerprint
 	Port         int       `json:"port,omitempty"`
 	Local        bool      `json:"local,omitempty"` // files are already on this device (sent from a browser)
+	Tap          string    `json:"tap,omitempty"`   // one-time token from touching phones; never shown in the inbox
 	FromIP       string    `json:"-"`
 	ToGuest      string    `json:"-"`
 }
@@ -99,6 +100,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		Code     string `json:"code"`
 		Owner    string `json:"owner"`
 		DeviceID string `json:"deviceId"`
+		Tap      string `json:"tap"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req) != nil {
 		jsonErr(w, 400, "Invalid request")
@@ -153,7 +155,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	o := Offer{
 		ID: randomToken(8), Kind: kind, Code: t.Code, Summary: summarize(files, t.Text), Count: len(files),
 		Size: size, Text: t.Text, Files: files, CreatedAt: time.Now(), Token: randomToken(16),
-		FromID: s.me.ID, FromName: s.me.Name, FromPlatform: s.me.Platform, FP: s.me.FP, Port: s.port,
+		FromID: s.me.ID, FromName: s.me.Name, FromPlatform: s.me.Platform, FP: s.me.FP, Port: s.port, Tap: trim(req.Tap, 64),
 	}
 	out := &Outgoing{ID: o.ID, Code: t.Code, State: "waiting", CreatedAt: time.Now(), historyID: t.HistoryID, token: o.Token}
 	var resp struct{ State string }
@@ -306,6 +308,8 @@ func (s *Server) handlePeerOffer(w http.ResponseWriter, r *http.Request, d *Trus
 	o.FromID, o.FromName, o.FromPlatform, o.FP, o.Unpaired = d.ID, d.Name, d.Platform, d.FP, false
 	o.State, o.Progress, o.Error, o.SavedPath = "pending", 0, "", ""
 	o.CreatedAt = time.Now()
+	tapped := taps.use(o.Tap)
+	o.Tap, o.Auto = "", false
 	s.trust.Update(d.ID, func(t *TrustedDevice) { t.LastURL = o.URL })
 	s.inbox.mu.Lock()
 	s.inbox.offers = append([]*Offer{&o}, s.inbox.offers...)
@@ -314,7 +318,7 @@ func (s *Server) handlePeerOffer(w http.ResponseWriter, r *http.Request, d *Trus
 	}
 	s.inbox.mu.Unlock()
 	state := "pending"
-	if d.AutoAccept || s.cfg.AutoAccept {
+	if d.AutoAccept || s.cfg.AutoAccept || tapped {
 		o.Auto = true
 		state = s.acceptOffer(o.ID)
 	}

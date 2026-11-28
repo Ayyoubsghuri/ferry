@@ -168,6 +168,43 @@ final class Bridge {
         f.delete();
     }
 
+    // ---- Touch to send (NFC) ----
+
+    @JavascriptInterface
+    public boolean tapSupported() {
+        return TapReader.supported(act);
+    }
+
+    @JavascriptInterface
+    public boolean tapEnabled() {
+        return TapReader.enabled(act);
+    }
+
+    /** On while Send has something picked: touching another phone with Ferry sends it there. */
+    @JavascriptInterface
+    public void setTapReady(final boolean ready) {
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                act.tap.setWanted(ready);
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void openNfcSettings() {
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    act.startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
+                } catch (Exception e) {
+                    act.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+                }
+            }
+        });
+    }
+
     // ---- Files shared to Ferry from other apps ----
 
     @JavascriptInterface

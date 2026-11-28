@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private boolean loaded;
     final SharedInbox inbox = new SharedInbox(this);
     Hotspot hotspot;
+    TapReader tap;
     private View rootView;
     static volatile boolean visible;
     private PermissionRequest pendingCamera;
@@ -104,6 +105,22 @@ public class MainActivity extends Activity {
                 });
             }
         });
+        tap = new TapReader(this, new TapReader.Listener() {
+            @Override
+            public void onTap(final String json) {
+                // The other phone wrote this; re-serialize so only plain JSON data reaches the page.
+                try {
+                    emit("ferry-tap", new org.json.JSONObject(json).toString());
+                } catch (Exception e) {
+                    emit("ferry-tap-error", org.json.JSONObject.quote("That phone sent something Ferry didn't understand"));
+                }
+            }
+
+            @Override
+            public void onTapError(String message) {
+                emit("ferry-tap-error", org.json.JSONObject.quote(message));
+            }
+        });
         applyTheme(darkMode());
         askPermissions();
         startServer();
@@ -121,16 +138,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Fires a CustomEvent in the page; detail must already be valid JSON. */
+    void emit(final String event, final String detailJson) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('" + event + "',{detail:" + detailJson + "}))", null);
+            }
+        });
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
         visible = false;
+        tap.apply(false);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         visible = true;
+        tap.apply(true);
         startServer(); // in case it was stopped from the notification
     }
 
