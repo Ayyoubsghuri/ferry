@@ -8,6 +8,7 @@ import { DevicesPanel } from './components/DevicesPanel';
 import { HistoryPanel } from './components/HistoryPanel';
 import { InboxHost } from './components/InboxHost';
 import { BeamHost } from './components/Beam';
+import { DropIsland } from './components/DropIsland';
 import { ChatSheet, type ChatTarget } from './components/ChatSheet';
 import { CodeEntry, ToastHost } from './components/common';
 
@@ -275,6 +276,7 @@ export default function App() {
       {chat ? <ChatSheet target={chat} onClose={() => setChat(null)} /> : null}
       {sheet ? <DeviceSheet info={info} onClose={() => setSheet(false)} /> : null}
       <BeamHost />
+      {me && (owner || guestReady) ? <DropIsland owner={owner} /> : null}
       <ToastHost />
     </div>
   );
