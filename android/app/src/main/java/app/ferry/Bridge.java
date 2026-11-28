@@ -216,6 +216,26 @@ final class Bridge {
         });
     }
 
+    // ---- The bubble over other apps (Gallery…) ----
+
+    @JavascriptInterface
+    public boolean bubbleEnabled() {
+        if (!act.isHomePage()) return false; // not for pages from other devices
+        return Bubble.enabled(act) && Bubble.canDraw(act);
+    }
+
+    @JavascriptInterface
+    public void setBubbleEnabled(final boolean on) {
+        if (!act.isHomePage()) return; // not for pages from other devices
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) act.enableBubble();
+                else Bubble.setEnabled(act, false);
+            }
+        });
+    }
+
     // ---- Files shared to Ferry from other apps ----
 
     @JavascriptInterface

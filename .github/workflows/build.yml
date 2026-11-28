@@ -7,17 +7,17 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Publish a release with this tag (e.g. v3.3.0). Leave empty to only build.'
-        required: false
-        default: ''
+      publish:
+        description: 'Publish a release (the version comes from main.go)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 env:
-  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag || '3.3.0' }}
-  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+  # Set only for pushed v* tags; otherwise every job reads the version from main.go.
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
 
 jobs:
   windows-linux:
@@ -34,7 +34,8 @@ jobs:
         run: go install github.com/akavel/rsrc@latest
       - name: Build
         run: |
-          export VERSION="${VERSION#v}" GOWORK=off
+          V="${VERSION#v}"; [ -n "$V" ] || V=$(sed -n 's/^var version = "\(.*\)"$/\1/p' main.go)
+          export VERSION="$V" GOWORK=off
           scripts/build.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -51,7 +52,8 @@ jobs:
         with: { node-version: '22' }
       - name: Build
         run: |
-          export VERSION="${VERSION#v}" GOWORK=off
+          V="${VERSION#v}"; [ -n "$V" ] || V=$(sed -n 's/^var version = "\(.*\)"$/\1/p' main.go)
+          export VERSION="$V" GOWORK=off
           go mod tidy
           scripts/build.sh macos
       - uses: actions/upload-artifact@v4
@@ -77,7 +79,8 @@ jobs:
           go mod tidy
           J=android/app/src/main/jniLibs
           mkdir -p $J/arm64-v8a $J/armeabi-v7a $J/x86_64
-          V="${VERSION#v}"
+          V="${VERSION#v}"; [ -n "$V" ] || V=$(sed -n 's/^var version = "\(.*\)"$/\1/p' main.go)
+          echo "V=$V" >> "$GITHUB_ENV"
           GOOS=android GOARCH=arm64        go build -trimpath -ldflags "-s -w -X main.version=$V" -o $J/arm64-v8a/libferry.so .
           GOOS=linux   GOARCH=arm GOARM=7  go build -trimpath -ldflags "-s -w -X main.version=$V" -o $J/armeabi-v7a/libferry.so .
           GOOS=linux   GOARCH=amd64        go build -trimpath -ldflags "-s -w -X main.version=$V" -o $J/x86_64/libferry.so .
@@ -87,21 +90,25 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk "../dist/Ferry-${VERSION#v}-android.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../dist/Ferry-${V}-android.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: android
           path: dist/*.apk
 
   release:
-    # A pushed v* tag, or a manual run with a tag filled in (Actions → Build apps → Run workflow).
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'v'))
+    # A pushed v* tag, or Actions → Build apps → Run workflow with "Publish a release" ticked.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [windows-linux, macos, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      - name: Version
+        run: |
+          V="${VERSION#v}"; [ -n "$V" ] || V=$(sed -n 's/^var version = "\(.*\)"$/\1/p' main.go)
+          echo "TAG=v$V" >> "$GITHUB_ENV"
       - name: Release notes
         run: |
           f=".github/release-notes/${TAG}.md"
@@ -114,6 +121,3 @@ jobs:
           body_path: notes.md
           files: dist/*
           make_latest: true
-      - name: Fix the v3.2.0 release title
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release edit v3.2.0 --repo "$GITHUB_REPOSITORY" --title "Ferry v3.2.0" || true

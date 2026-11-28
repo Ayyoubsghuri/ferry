@@ -56,6 +56,7 @@ public class ServerService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        Bubble.update(this);
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopForegroundCompat();
             stopSelf();

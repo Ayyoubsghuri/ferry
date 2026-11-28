@@ -665,6 +665,16 @@ export function SendPanel({ me, active, devicesVersion }: { me: Me | null; activ
         {!hasContent ? 'Choose files or write something' : !chosen ? 'Choose a device' : `Send to ${chosen.name}`}
       </button>
 
+      {owner && bridge?.setBubbleEnabled && !bridge.bubbleEnabled() && !hasContent ? (
+        <button className="tap-hint off" onClick={() => bridge.setBubbleEnabled(true)}>
+          <Share size={20} aria-hidden />
+          <span>
+            <b>Send from Gallery without opening Ferry</b>
+            <small>Turn on the Ferry bubble. It shows at the top of other apps.</small>
+          </span>
+        </button>
+      ) : null}
+
       <div className="alt-actions">
         <button className="btn ghost" disabled={!hasContent || making !== null} onClick={makeCode}>
           <Hash size={17} aria-hidden />

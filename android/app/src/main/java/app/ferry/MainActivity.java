@@ -153,6 +153,30 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final int REQ_MEDIA = 13;
+
+    /** Turns the Gallery bubble on: asks for "display over other apps" and photo access. */
+    void enableBubble() {
+        Bubble.setEnabled(this, true);
+        if (Build.VERSION.SDK_INT >= 23) {
+            String[] perms = Build.VERSION.SDK_INT >= 33
+                    ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
+                    : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+            boolean need = false;
+            for (String p : perms) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need = true;
+            if (need) requestPermissions(perms, REQ_MEDIA);
+        }
+        if (!Bubble.canDraw(this)) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            }
+        }
+    }
+
     /** Fires a CustomEvent in the page; detail must already be valid JSON. */
     void emit(final String event, final String detailJson) {
         ui.post(new Runnable() {
@@ -169,6 +193,7 @@ public class MainActivity extends Activity {
         super.onPause();
         visible = false;
         tap.apply(false);
+        Bubble.setAppVisible(this, false);
     }
 
     @Override
@@ -176,6 +201,7 @@ public class MainActivity extends Activity {
         super.onResume();
         visible = true;
         tap.apply(true);
+        Bubble.setAppVisible(this, true);
         startServer(); // in case it was stopped from the notification
     }
 
